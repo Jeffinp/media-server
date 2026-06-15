@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    volumes:
+      - ${MEDIA_PATH:-./media}:/media:ro
+    environment:
+      - MEDIA_DIR=/media
+    restart: unless-stopped
+    networks:
+      - internal
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    # Tunnel temporário (sem conta) — URL muda a cada restart
+    # Para URL permanente: veja README abaixo
+    command: tunnel --no-autoupdate --url http://app:8080
+    depends_on:
+      - app
+    restart: unless-stopped
+    networks:
+      - internal
+
+networks:
+  internal:

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f0f0f">
+  <title>Media Server</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    html, body { background: #0f0f0f; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #1a1a1a; }
+    ::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  </style>
+</head>
+<body class="text-white min-h-screen" x-data="mediaApp()" x-cloak>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-10 bg-black/90 backdrop-blur-md border-b border-white/10 px-4 pt-3 pb-2">
+    <div class="flex items-center gap-3 max-w-7xl mx-auto">
+      <h1 class="text-base font-semibold flex-1">Media</h1>
+      <span class="text-sm text-gray-500" x-text="filtered.length + ' itens'"></span>
+    </div>
+    <div class="flex gap-2 mt-2 max-w-7xl mx-auto overflow-x-auto pb-1">
+      <template x-for="f in filters">
+        <button
+          @click="filter = f.key"
+          :class="filter === f.key ? 'bg-white text-black' : 'bg-white/10 text-gray-300 active:bg-white/20'"
+          class="px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0"
+          x-text="f.label"
+        ></button>
+      </template>
+    </div>
+    <div class="mt-2 max-w-7xl mx-auto">
+      <input
+        x-model="search"
+        type="search"
+        placeholder="Buscar por nome..."
+        class="w-full bg-white/8 border border-white/10 rounded-xl px-4 py-2 text-sm outline-none placeholder-gray-600 focus:border-white/25 transition-colors"
+      >
+    </div>
+  </header>
+
+  <!-- Loading -->
+  <div x-show="loading" class="flex justify-center items-center h-64">
+    <div class="w-8 h-8 border-2 border-white/15 border-t-white rounded-full animate-spin"></div>
+  </div>
+
+  <!-- Error -->
+  <div x-show="error && !loading" class="p-8 text-center">
+    <p class="text-red-400 text-sm" x-text="error"></p>
+  </div>
+
+  <!-- Empty -->
+  <div x-show="!loading && !error && filtered.length === 0" class="p-16 text-center text-gray-600">
+    <p class="text-5xl mb-4">📂</p>
+    <p class="text-sm">Nenhum arquivo encontrado</p>
+  </div>
+
+  <!-- Grid -->
+  <main x-show="!loading && filtered.length > 0" class="p-1.5 max-w-7xl mx-auto">
+    <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1">
+      <template x-for="file in filtered" :key="file.path">
+        <div
+          class="relative aspect-square bg-gray-900 rounded-lg overflow-hidden cursor-pointer select-none"
+          @click="open(file)"
+        >
+          <template x-if="file.type === 'image'">
+            <img :src="file.path" :alt="file.name" loading="lazy" decoding="async"
+                 class="w-full h-full object-cover active:scale-95 transition-transform duration-100">
+          </template>
+          <template x-if="file.type === 'video'">
+            <div class="w-full h-full flex flex-col items-center justify-center gap-2 bg-gray-800/80 active:bg-gray-700/80 transition-colors">
+              <div class="w-12 h-12 rounded-full bg-white/15 flex items-center justify-center">
+                <svg class="w-5 h-5 ml-0.5" fill="white" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              </div>
+              <span class="text-xs text-gray-400 px-2 text-center truncate w-full" x-text="file.name"></span>
+            </div>
+          </template>
+          <div class="absolute bottom-1 left-1">
+            <span class="text-xs bg-black/60 px-1.5 py-0.5 rounded text-gray-300" x-text="formatSize(file.size)"></span>
+          </div>
+        </div>
+      </template>
+    </div>
+  </main>
+
+  <!-- Lightbox -->
+  <div
+    x-show="current"
+    x-transition:enter="transition duration-200"
+    x-transition:enter-start="opacity-0"
+    x-transition:enter-end="opacity-100"
+    x-transition:leave="transition duration-150"
+    x-transition:leave-start="opacity-100"
+    x-transition:leave-end="opacity-0"
+    class="fixed inset-0 z-50 bg-black flex flex-col"
+    style="padding-bottom: env(safe-area-inset-bottom)"
+    @keydown.escape.window="close()"
+    @keydown.arrowright.window="nextSlide()"
+    @keydown.arrowleft.window="prevSlide()"
+    @touchstart.passive="touchStart = $event.touches[0].clientX"
+    @touchend.passive="onSwipe($event)"
+  >
+    <!-- Progress bar (slideshow) -->
+    <div class="h-0.5 bg-white/10 flex-shrink-0">
+      <div class="h-full bg-white transition-none" :style="'width:' + progressPct + '%'"></div>
+    </div>
+
+    <!-- Header -->
+    <div class="flex items-center gap-3 px-3 py-3 border-b border-white/10 flex-shrink-0"
+         style="padding-top: max(12px, env(safe-area-inset-top))">
+      <button @click="close()" class="p-2 -ml-2 text-gray-400 active:text-white rounded-lg transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </button>
+      <div class="flex-1 min-w-0">
+        <p class="text-sm font-medium truncate" x-text="current?.name"></p>
+        <p class="text-xs text-gray-500 mt-0.5" x-text="slideIndexLabel()"></p>
+      </div>
+      <a :href="current?.path" :download="current?.name"
+         class="p-2 text-gray-400 active:text-white rounded-lg transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 16l-4-4m4 4l4-4m-4 4V4M4 20h16"/>
+        </svg>
+      </a>
+    </div>
+
+    <!-- Image viewer -->
+    <div x-show="current?.type === 'image'" class="flex-1 flex items-center justify-center overflow-hidden">
+      <img :src="current?.path" :alt="current?.name"
+           class="max-w-full max-h-full object-contain"
+           style="touch-action: pinch-zoom; -webkit-user-select: none">
+    </div>
+
+    <!-- Video player -->
+    <div x-show="current?.type === 'video'" class="flex-1 flex items-center justify-center bg-black">
+      <video
+        x-ref="player"
+        :src="current?.type === 'video' ? current.path : null"
+        controls playsinline preload="metadata"
+        @ended="slideshow && nextSlide()"
+        class="max-w-full max-h-full"
+      ></video>
+    </div>
+
+    <!-- Slideshow controls bar -->
+    <div class="flex items-center gap-1 px-3 py-2 border-t border-white/10 flex-shrink-0 bg-black/60">
+      <!-- Prev -->
+      <button @click="prevSlide()"
+              class="p-2.5 text-gray-300 active:text-white rounded-lg active:bg-white/10 transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+        </svg>
+      </button>
+
+      <!-- Play/Pause -->
+      <button @click="toggleSlideshow()"
+              :class="slideshow ? 'text-white bg-white/15' : 'text-gray-300'"
+              class="p-2.5 rounded-lg active:bg-white/10 transition-colors">
+        <svg x-show="!slideshow" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M8 5v14l11-7z"/>
+        </svg>
+        <svg x-show="slideshow" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+        </svg>
+      </button>
+
+      <!-- Next -->
+      <button @click="nextSlide()"
+              class="p-2.5 text-gray-300 active:text-white rounded-lg active:bg-white/10 transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+        </svg>
+      </button>
+
+      <!-- Speed -->
+      <select x-model.number="slideSpeed" @change="slideshow && _resetProgress()"
+              class="ml-1 bg-white/10 text-gray-200 text-sm rounded-lg px-2 py-1.5 outline-none border border-white/10">
+        <option value="2">2s</option>
+        <option value="5">5s</option>
+        <option value="10">10s</option>
+        <option value="30">30s</option>
+        <option value="60">1min</option>
+      </select>
+
+      <div class="flex-1"></div>
+
+      <!-- Nova tela (slideshow.html) -->
+      <button @click="openNewScreen()"
+              class="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 active:bg-white/5 text-gray-200 text-sm rounded-lg transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8M12 17v4"/>
+        </svg>
+        <span class="hidden sm:inline">Nova tela</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    function mediaApp() {
+      return {
+        files: [],
+        filter: 'all',
+        search: '',
+        loading: true,
+        error: null,
+        current: null,
+
+        // slideshow
+        slideshow: false,
+        slideSpeed: 5,
+        slideTimer: null,
+        progressPct: 0,
+        progressTimer: null,
+        touchStart: null,
+
+        filters: [
+          { key: 'all',   label: 'Todos'   },
+          { key: 'image', label: 'Imagens' },
+          { key: 'video', label: 'Vídeos'  },
+        ],
+
+        async init() {
+          try {
+            const res = await fetch('/api/files')
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            this.files = await res.json()
+          } catch (e) {
+            this.error = 'Erro ao carregar: ' + e.message
+          } finally {
+            this.loading = false
+          }
+        },
+
+        get filtered() {
+          const q = this.search.toLowerCase()
+          return this.files.filter(f =>
+            (this.filter === 'all' || f.type === this.filter) &&
+            (!q || f.name.toLowerCase().includes(q))
+          )
+        },
+
+        open(file) {
+          this.current = file
+          document.body.style.overflow = 'hidden'
+          if (this.slideshow) this._resetProgress()
+          if (file.type === 'video') {
+            this.$nextTick(() => this.$refs.player?.play().catch(() => {}))
+          }
+        },
+
+        close() {
+          this.stopSlideshow()
+          this.$refs.player?.pause()
+          this.current = null
+          document.body.style.overflow = ''
+        },
+
+        // ── slideshow ─────────────────────────────────
+        toggleSlideshow() {
+          this.slideshow ? this.stopSlideshow() : this.startSlideshow()
+        },
+
+        startSlideshow() {
+          this.slideshow = true
+          this._resetProgress()
+        },
+
+        stopSlideshow() {
+          this.slideshow = false
+          clearTimeout(this.slideTimer)
+          clearInterval(this.progressTimer)
+          this.slideTimer = null
+          this.progressTimer = null
+          this.progressPct = 0
+        },
+
+        _resetProgress() {
+          clearTimeout(this.slideTimer)
+          clearInterval(this.progressTimer)
+          this.progressPct = 0
+          const start = Date.now()
+          const dur = this.slideSpeed * 1000
+          this.progressTimer = setInterval(() => {
+            this.progressPct = Math.min(100, (Date.now() - start) / dur * 100)
+          }, 80)
+          this.slideTimer = setTimeout(() => {
+            clearInterval(this.progressTimer)
+            this.nextSlide()
+          }, dur)
+        },
+
+        nextSlide() {
+          const list = this.filtered
+          if (!list.length) return
+          const i = list.findIndex(f => f.path === this.current?.path)
+          this.open(list[(i + 1) % list.length])
+        },
+
+        prevSlide() {
+          const list = this.filtered
+          if (!list.length) return
+          const i = list.findIndex(f => f.path === this.current?.path)
+          this.open(list[(i - 1 + list.length) % list.length])
+        },
+
+        slideIndexLabel() {
+          if (!this.current) return ''
+          const i = this.filtered.findIndex(f => f.path === this.current.path)
+          return `${i + 1} / ${this.filtered.length}`
+        },
+
+        onSwipe(e) {
+          if (this.touchStart === null) return
+          const dx = e.changedTouches[0].clientX - this.touchStart
+          this.touchStart = null
+          if (Math.abs(dx) < 50) return
+          dx < 0 ? this.nextSlide() : this.prevSlide()
+        },
+
+        openNewScreen() {
+          const p = new URLSearchParams({
+            filter: this.filter,
+            speed: this.slideSpeed,
+          })
+          window.open('/slideshow.html?' + p, '_blank', 'width=1280,height=800')
+        },
+
+        // ── util ──────────────────────────────────────
+        formatSize(bytes) {
+          if (bytes < 1024)       return bytes + ' B'
+          if (bytes < 1048576)    return (bytes / 1024).toFixed(1) + ' KB'
+          if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB'
+          return (bytes / 1073741824).toFixed(2) + ' GB'
+        },
+      }
+    }
+  </script>
+</body>
+</html>
