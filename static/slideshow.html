@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Slideshow</title>
+  <link rel="preconnect" href="https://cdn.tailwindcss.com">
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Satoshi', 'system-ui', 'sans-serif'] },
+          colors: { accent: { DEFAULT: '#e0a458' } },
+        }
+      }
+    }
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    body {
+      font-family: 'Satoshi', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    [x-cloak] {
+      display: none !important;
+    }
+
+    html,
+    body {
+      background: #000;
+      margin: 0;
+      overflow: hidden;
+      height: 100%;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+      will-change: opacity;
+    }
+
+    .slide.active {
+      opacity: 1;
+    }
+
+    .controls {
+      transition: opacity 0.3s ease;
+    }
+
+    .controls.hidden-controls {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    img {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  </style>
+</head>
+
+<body class="text-white select-none" style="height:100dvh" x-data="slideApp()" x-cloak @mousemove="showControls()"
+  @click="showControls()" @keydown.space.prevent.window="togglePlay()" @keydown.arrowright.window="next()"
+  @keydown.arrowleft.window="prev()" @keydown.escape.window="window.close()" @touchstart.passive="onTouchStart($event)"
+  @touchend.passive="onTouchEnd($event)">
+  <div class="relative w-full" style="height:100dvh">
+
+    <!-- Slot A -->
+    <div class="slide" :class="{ active: activeSlot === 0 }">
+      <template x-if="slots[0].type === 'image'">
+        <img :src="slots[0].src" decoding="async" class="max-w-full max-h-full object-contain">
+      </template>
+      <template x-if="slots[0].type === 'video'">
+        <video :src="slots[0].src" x-ref="videoA" autoplay playsinline preload="metadata" @ended="onVideoEnd()"
+          class="max-w-full max-h-full"></video>
+      </template>
+    </div>
+
+    <!-- Slot B -->
+    <div class="slide" :class="{ active: activeSlot === 1 }">
+      <template x-if="slots[1].type === 'image'">
+        <img :src="slots[1].src" decoding="async" class="max-w-full max-h-full object-contain">
+      </template>
+      <template x-if="slots[1].type === 'video'">
+        <video :src="slots[1].src" x-ref="videoB" autoplay playsinline preload="metadata" @ended="onVideoEnd()"
+          class="max-w-full max-h-full"></video>
+      </template>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="absolute top-0 left-0 right-0 h-0.5 bg-white/10 z-10">
+      <div class="h-full bg-accent" style="transition: none" :style="'width:' + progressPct + '%'"></div>
+    </div>
+
+    <!-- Controls overlay -->
+    <div class="controls absolute inset-0 z-20 flex flex-col pointer-events-none"
+      :class="{ 'hidden-controls': !controlsVisible }">
+
+      <!-- Top bar -->
+      <div class="flex items-center gap-3 px-4 py-3 bg-gradient-to-b from-black/70 to-transparent pointer-events-auto">
+        <button @click="window.close()" class="p-2 -ml-2 text-gray-300 active:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-medium truncate" x-text="currentFile?.name ?? '...'"></p>
+          <p class="text-xs text-gray-400" x-text="indexLabel"></p>
+        </div>
+        <button @click="toggleShuffle()" :class="shuffle ? 'text-white bg-white/20' : 'text-gray-400'"
+          class="p-2 rounded-lg transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M16 21h5v-5M4 4l6 6" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Tap zones: left = prev, center = play/pause, right = next -->
+      <div class="flex-1 flex">
+        <div class="w-1/3 h-full pointer-events-auto cursor-pointer" @click.stop="prev()"></div>
+        <div class="w-1/3 h-full pointer-events-auto cursor-pointer flex items-center justify-center"
+          @click.stop="togglePlay()">
+          <div x-show="!playing" class="w-16 h-16 rounded-full bg-black/50 flex items-center justify-center">
+            <svg class="w-8 h-8 ml-1" fill="white" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </div>
+        </div>
+        <div class="w-1/3 h-full pointer-events-auto cursor-pointer" @click.stop="next()"></div>
+      </div>
+
+      <!-- Bottom bar -->
+      <div class="flex items-center gap-2 px-4 py-4 bg-gradient-to-t from-black/70 to-transparent pointer-events-auto">
+        <button @click="prev()" class="p-2 text-gray-300 active:text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <button @click="togglePlay()" class="p-2 text-white">
+          <svg x-show="!playing" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <svg x-show="playing" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+          </svg>
+        </button>
+        <button @click="next()" class="p-2 text-gray-300 active:text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+
+        <div class="flex items-center gap-1 ml-1">
+          <span class="text-xs text-gray-400">⏱</span>
+          <select x-model.number="speed" @change="playing && resetTimer()"
+            class="bg-black/60 border border-white/20 text-gray-200 text-sm rounded-lg px-2 py-1 outline-none">
+            <option value="2">2s</option>
+            <option value="5">5s</option>
+            <option value="10">10s</option>
+            <option value="30">30s</option>
+            <option value="60">1min</option>
+          </select>
+        </div>
+
+        <div class="flex-1"></div>
+
+        <button @click="toggleFullscreen()" class="p-2 text-gray-300 active:text-white">
+          <svg x-show="!isFullscreen" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
+            viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
+          </svg>
+          <svg x-show="isFullscreen" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
+            viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading spinner -->
+    <div x-show="loading" class="absolute inset-0 flex items-center justify-center z-30 bg-black">
+      <div class="w-10 h-10 border-2 border-white/20 border-t-white rounded-full animate-spin"></div>
+    </div>
+  </div>
+
+  <script>
+    function slideApp() {
+      return {
+        files: [],
+        index: 0,
+        slots: [{ src: '', type: 'image' }, { src: '', type: 'image' }],
+        activeSlot: 0,
+        playing: true,
+        speed: 5,
+        shuffle: false,
+        progressPct: 0,
+        _rafId: null,
+        _slideTimer: null,
+        _controlsTimer: null,
+        controlsVisible: true,
+        isFullscreen: false,
+        loading: true,
+        _touchX: null,
+
+        get currentFile() { return this.files[this.index] ?? null },
+        get indexLabel() {
+          return this.files.length ? `${this.index + 1} / ${this.files.length}` : ''
+        },
+
+        async init() {
+          const p = new URLSearchParams(location.search)
+          const filterParam = p.get('filter') || 'all'
+          this.speed = parseInt(p.get('speed') || '5', 10)
+
+          try {
+            const res = await fetch('/api/files')
+            let data = await res.json()
+            if (filterParam !== 'all') data = data.filter(f => f.type === filterParam)
+            this.files = data
+          } catch (e) {
+            console.error(e)
+          } finally {
+            this.loading = false
+          }
+
+          if (!this.files.length) return
+
+          // load slot A with first file
+          this.slots[0] = { src: this.files[0].path, type: this.files[0].type }
+          this.activeSlot = 0
+
+          this.$nextTick(() => {
+            if (this.playing) this.resetTimer()
+            this._preloadAhead()
+          })
+
+          document.addEventListener('fullscreenchange', () => {
+            this.isFullscreen = !!document.fullscreenElement
+          })
+        },
+
+        goTo(i) {
+          if (!this.files.length) return
+          this.index = ((i % this.files.length) + this.files.length) % this.files.length
+          const file = this.files[this.index]
+          const next = 1 - this.activeSlot
+
+          // pause outgoing video
+          const outVideo = this.activeSlot === 0 ? this.$refs.videoA : this.$refs.videoB
+          outVideo?.pause()
+
+          this.slots[next] = { src: file.path, type: file.type }
+
+          this.$nextTick(() => {
+            this.activeSlot = next
+            if (this.playing && file.type === 'image') this.resetTimer()
+            // video advances via @ended
+            this._preloadAhead()
+          })
+        },
+
+        next() { this.goTo(this.index + 1) },
+        prev() { this.goTo(this.index - 1) },
+
+        onVideoEnd() { if (this.playing) this.next() },
+
+        togglePlay() {
+          this.playing = !this.playing
+          if (this.playing && this.currentFile?.type === 'image') this.resetTimer()
+          else this.stopTimer()
+        },
+
+        toggleShuffle() {
+          this.shuffle = !this.shuffle
+          if (this.shuffle) {
+            // Fisher-Yates
+            for (let i = this.files.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1))
+                ;[this.files[i], this.files[j]] = [this.files[j], this.files[i]]
+            }
+            this.index = 0
+          }
+        },
+
+        // RAF-based progress bar — smooth 60fps, pauses when tab hidden
+        resetTimer() {
+          this.stopTimer()
+          if (!this.playing) return
+          const dur = this.speed * 1000
+          const start = performance.now()
+
+          const tick = (now) => {
+            this.progressPct = Math.min(100, (now - start) / dur * 100)
+            if (this.progressPct < 100) this._rafId = requestAnimationFrame(tick)
+          }
+          this._rafId = requestAnimationFrame(tick)
+          this._slideTimer = setTimeout(() => {
+            cancelAnimationFrame(this._rafId)
+            this._rafId = null
+            this.next()
+          }, dur)
+        },
+
+        stopTimer() {
+          cancelAnimationFrame(this._rafId)
+          clearTimeout(this._slideTimer)
+          this._rafId = null
+          this._slideTimer = null
+          this.progressPct = 0
+        },
+
+        // preload next image so transition is instant
+        _preloadAhead() {
+          const nextIdx = (this.index + 1) % this.files.length
+          const f = this.files[nextIdx]
+          if (f?.type === 'image') {
+            const img = new Image()
+            img.src = f.path
+          }
+        },
+
+        showControls() {
+          this.controlsVisible = true
+          clearTimeout(this._controlsTimer)
+          this._controlsTimer = setTimeout(() => { this.controlsVisible = false }, 3000)
+        },
+
+        onTouchStart(e) { this._touchX = e.touches[0].clientX },
+        onTouchEnd(e) {
+          if (this._touchX === null) return
+          const dx = e.changedTouches[0].clientX - this._touchX
+          this._touchX = null
+          if (Math.abs(dx) < 50) return
+          dx < 0 ? this.next() : this.prev()
+        },
+
+        toggleFullscreen() {
+          if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => { })
+          else document.exitFullscreen().catch(() => { })
+        },
+      }
+    }
+  </script>
+</body>
+
+</html>

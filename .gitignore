@@ -1,0 +1,42 @@
+# Variáveis de ambiente / segredos
+.env
+.env.*
+!.env.example
+
+# Binário compilado
+/media-server
+media-server.exe
+*.exe
+*.out
+
+# Logs
+*.log
+server.log
+tunnel.log
+
+# Mídia do usuário e cache de thumbnails
+/media/*
+!/media/teste.jpg
+.media-server-cache/
+*.thumb
+
+# Go
+*.test
+*.prof
+vendor/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Temporários
+*.tmp
+*.bak

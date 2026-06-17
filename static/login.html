@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <title>Entrar — Media</title>
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%230a0a0b'/><circle cx='50' cy='50' r='22' fill='none' stroke='%23e0a458' stroke-width='6'/></svg>">
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #0a0a0b;
+      --text: #ededee;
+      --dim: #86868c;
+      --accent: #e0a458;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Satoshi', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      letter-spacing: -0.01em;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(100% 60% at 50% 0%, rgba(224, 164, 88, 0.10), transparent 55%);
+    }
+
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(12px)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    .rise {
+      animation: rise .5s cubic-bezier(.2, .8, .2, 1) both;
+    }
+
+    input::placeholder {
+      color: var(--dim);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen flex items-center justify-center px-5 relative">
+  <form id="form" class="w-full max-w-[360px] relative rise">
+    <!-- Mark -->
+    <div class="flex flex-col items-center mb-9">
+      <div class="w-14 h-14 rounded-2xl flex items-center justify-center mb-5"
+        style="background:linear-gradient(145deg,#1b1b1e,#0e0e10); border:1px solid var(--border); box-shadow:0 8px 30px rgba(0,0,0,0.5)">
+        <span class="inline-block w-6 h-6 rounded-full ring-2 ring-accent"></span>
+      </div>
+      <h1 class="text-[22px] font-bold tracking-tight">Media</h1>
+      <p class="text-[13px] text-[var(--dim)] mt-1">Galeria privada · acesso restrito</p>
+    </div>
+
+    <label class="block text-[12px] font-medium text-[var(--dim)] mb-1.5 ml-1">Senha</label>
+    <input id="pwd" type="password" autocomplete="current-password" placeholder="••••••••" autofocus
+      class="w-full bg-white/[0.05] border border-[var(--border)] rounded-2xl px-4 py-3.5 text-[15px] outline-none focus:border-accent/60 focus:bg-white/[0.07] transition-colors">
+
+    <p id="err" class="text-red-400 text-[13px] mt-2 ml-1 h-5"></p>
+
+    <button type="submit"
+      class="w-full mt-1 bg-accent text-black font-bold py-3.5 rounded-2xl active:scale-[0.99] hover:brightness-110 transition-all">
+      Entrar
+    </button>
+  </form>
+
+  <script>
+    const form = document.getElementById('form')
+    const pwd = document.getElementById('pwd')
+    const err = document.getElementById('err')
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      err.textContent = ''
+      try {
+        const res = await fetch('/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pwd.value }),
+        })
+        if (res.ok) location.href = '/'
+        else { err.textContent = 'Senha incorreta'; pwd.value = ''; pwd.focus() }
+      } catch { err.textContent = 'Erro de conexão' }
+    })
+  </script>
+</body>
+
+</html>

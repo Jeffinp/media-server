@@ -2,23 +2,50 @@ services:
   app:
     build: .
     volumes:
-      - ${MEDIA_PATH:-./media}:/media:ro
+      - ${MEDIA_PATH:-./media}:/media
+      # cache de thumbnails NO HD (G:), não no SSD
+      - ${THUMB_PATH:-./thumbs}:/cache
     environment:
       - MEDIA_DIR=/media
-    restart: unless-stopped
+      - THUMB_DIR=/cache
+      - APP_PASSWORD=${APP_PASSWORD:-}
+      # rescan periódico: 0 = desligado, só escaneia ao subir (default 30 min)
+      - RESCAN_MINUTES=${RESCAN_MINUTES:-30}
+      # pré-gerar thumbnails ao subir (1 = sim, gentil). Default off = sob demanda
+      - PREGEN_THUMBS=${PREGEN_THUMBS:-0}
+      # Go se autolimita: GC agressivo p/ não estourar a RAM ao decodificar
+      # imagens grandes. Mantém abaixo do mem_limit → nunca é morto por OOM.
+      - GOMEMLIMIT=2200MiB
+      - GOGC=40
+    # on-failure: recupera de crash, mas NÃO auto-inicia após 'docker compose stop'
+    restart: on-failure:5
+    # teto de recursos p/ nunca travar o PC (headroom p/ decodificar imagens grandes)
+    cpus: 1.5
+    mem_limit: 3g
     networks:
       - internal
 
+  # ── Tunnel temporário (padrão) — URL muda a cada restart ──
+  # Para URL FIXA: comente este bloco, descomente o "tunnel-named" abaixo,
+  # e defina CLOUDFLARE_TUNNEL_TOKEN no .env
   tunnel:
     image: cloudflare/cloudflared:latest
-    # Tunnel temporário (sem conta) — URL muda a cada restart
-    # Para URL permanente: veja README abaixo
     command: tunnel --no-autoupdate --url http://app:8080
     depends_on:
       - app
-    restart: unless-stopped
+    restart: "no"
     networks:
       - internal
+
+  # ── Tunnel permanente (URL fixa) ──
+  # tunnel-named:
+  #   image: cloudflare/cloudflared:latest
+  #   command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+  #   depends_on:
+  #     - app
+  #   restart: unless-stopped
+  #   networks:
+  #     - internal
 
 networks:
   internal:
